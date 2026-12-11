@@ -75,6 +75,7 @@ code{background:#f0f2f5;padding:1px 5px;border-radius:4px}
       <button class="btn" id="noneBtn" title="직접 입력할 결석자가 없는 수업. 설문 미제출자는 결석 처리됩니다.">결석자 없음으로 처리</button>
       <span id="preview" class="muted"></span>
     </div>
+    <div class="muted" style="margin-top:8px" id="sender"></div>
     <details style="margin-top:12px"><summary>고급 옵션 (보통은 사용하지 않음)</summary>
       <div style="margin-top:10px" class="row">
         <button class="btn small" id="loadGroups">설문 응답 묶음 불러오기</button>
@@ -86,6 +87,7 @@ code{background:#f0f2f5;padding:1px 5px;border-radius:4px}
       </div>
     </details>
   </div>
+  <div id="todo"></div>
   <div id="result"></div>
 </section>
 
@@ -100,7 +102,7 @@ code{background:#f0f2f5;padding:1px 5px;border-radius:4px}
     <div id="gstatus" class="muted"></div>
     <ol class="muted" style="margin:8px 0">
       <li>Google Cloud에서 Sheets API를 켜고 <b>데스크톱 앱</b> OAuth 클라이언트를 만든 뒤 JSON을 받습니다(README 참고).</li>
-      <li>아래에서 JSON 파일을 선택해 등록합니다. 인증정보는 OneDrive 밖 <code id="secretDir"></code>에 저장됩니다.</li>
+      <li>아래에서 JSON 파일을 선택해 등록합니다. 인증정보는 프로그램 폴더 밖(이 Windows 사용자의 홈 폴더) <code id="secretDir"></code>에 저장되며, 인수인계 때 넘기지 않습니다.</li>
       <li>[Google 연결] → 설문 시트를 볼 수 있는 Google 계정으로 로그인·허용합니다(읽기 전용).</li>
     </ol>
     <div class="row">
@@ -148,18 +150,26 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => showTab(b
 function showTab(t){
   document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.tab === t));
   ["run","hist","set"].forEach(x => $("#tab-"+x).classList.toggle("hide", x !== t));
-  if (t !== "run") loadState();
+  if (t !== "run") loadState(t === "set" && !SET_DIRTY);
 }
+let SET_DIRTY = false;   // 설정 탭에서 저장하지 않은 입력이 있으면 다시 그리지 않는다
+document.addEventListener("input", e => { if (e.target.closest("#tab-set")) SET_DIRTY = true; });
 
-async function loadState(){
+async function loadState(redrawSettings = true){
   STATE = await get("/api/state");
-  SETTINGS = STATE.settings;
+  if (redrawSettings || !SETTINGS) SETTINGS = STATE.settings;
   const g = STATE.google;
   $("#gchip").textContent = g.connected ? "Google 연결됨" : (g.client ? "Google 연결 필요" : "Google 설정 필요");
   $("#gchip").className = "chip " + (g.connected ? "ok" : "bad");
   $("#gstatus").innerHTML = `클라이언트: ${g.client ? "등록됨" : "없음"} · 계정 연결: ${g.connected ? "연결됨" : "안 됨"} · 리디렉션 주소 <code>${esc(STATE.redirect_uri)}</code>`;
   $("#secretDir").textContent = g.secret_dir;
-  renderHistory(STATE.history); renderSettings();
+  renderHistory(STATE.history);
+  if (redrawSettings) { renderSettings(); SET_DIRTY = false; }
+  const n = STATE.settings.notice;
+  $("#sender").innerHTML = `공지문 발신: <b>${esc(n.signature || "(서명 없음)")}</b> · ${esc(n.email || "(이메일 없음)")} · ${esc(n.phone || "(전화 없음)")} — 본인 정보가 아니면 <a href="#" id="toSet">설정 탭</a>에서 바꾸세요.`;
+  $("#toSet").onclick = e => { e.preventDefault(); showTab("set"); };
+  const todo = (STATE.todo || []).concat(STATE.settings._warnings || []);
+  $("#todo").innerHTML = todo.length ? `<div class="card"><div class="box warn"><b>처음 사용 전 설정이 필요합니다</b> (README '인수인계·처음 설정' 참고)<ul>${todo.map(t=>`<li>${esc(t)}</li>`).join("")}</ul></div></div>` : "";
 }
 
 // ---------- 입력 미리보기(최종 판단은 서버)
@@ -331,7 +341,7 @@ function renderHistory(h){
 }
 
 // ---------- 설정
-const PATHS = [["project_root","프로젝트 루트"],["template_path","출결 원본 양식"],["attendance_dir","출결 저장 폴더 (MMDD.xlsx)"],["survey_dir","설문 저장 폴더 (MMDD_.xlsx)"],["notice_dir","공지문 저장 폴더"],["backup_subdir","백업 하위 폴더 이름"],["roster_sheet","명단 시트"],["today_sheet","설문 시트(today)"],["today_timestamp_width","today 타임스탬프 열 너비(비우면 유지)"],["min_session_count","수업 묶음 최소 응답 수"],["min_session_ratio","수업 묶음 최소 비율(수강생 대비)"]];
+const PATHS = [["project_root","프로젝트 루트"],["template_path","출결 원본 양식"],["attendance_dir","출결 저장 폴더 (MMDD.xlsx)"],["survey_dir","설문 저장 폴더 (MMDD_.xlsx)"],["notice_dir","공지문 저장 폴더"],["backup_subdir","백업 하위 폴더 이름"],["roster_sheet","명단 시트"],["today_sheet","설문 시트(today)"],["today_timestamp_width","today 타임스탬프 열 너비(비우면 유지)"],["min_session_count","수업 묶음 최소 응답 수"],["min_session_ratio","수업 묶음 최소 비율(수강생 대비)"],["port","프로그램 포트(바꾸면 다시 실행)"]];
 const NOTICE = [["class_label","수업 표기"],["email","문의 이메일"],["phone","문의 전화"],["signature","서명"],["deadline_time","SAINT 반영 시각(HH:MM)"]];
 function input(path, val, type){ return `<input type="${type||"text"}" data-path="${path}" value="${esc(val)}">`; }
 function renderSettings(){
@@ -364,12 +374,15 @@ function readSettings(){
     for (const k of keys.slice(0,-1)) o = o[k];
     const last = keys.at(-1); let v = el.type === "checkbox" ? el.checked : el.value;
     if (last === "excluded_headers") v = v.split(",").map(x=>x.trim()).filter(Boolean);
-    else if (el.type === "number" || ["min_session_count","min_session_ratio","today_timestamp_width","deadline_weekday"].includes(last)) v = v === "" ? null : Number(v);
+    else if (el.type === "number" || ["min_session_count","min_session_ratio","today_timestamp_width","deadline_weekday","port"].includes(last)) v = v === "" ? null : Number(v);
     o[last] = v;
   });
 }
 $("#addSrc").onclick = () => { readSettings(); SETTINGS.sources.push({name:"새 원본", url:"", type:"general", sheet:""}); renderSettings(); };
-$("#saveSet").onclick = async () => { readSettings(); const r = await post("/api/settings", {settings:SETTINGS}); $("#saveMsg").textContent = r.status === "ok" ? "저장했습니다." : r.message; loadState(); };
+$("#saveSet").onclick = async () => { readSettings(); const r = await post("/api/settings", {settings:SETTINGS});
+  $("#saveMsg").textContent = r.status === "ok" ? "저장했습니다." : r.message;
+  $("#saveMsg").style.color = r.status === "ok" ? "" : "var(--red)";
+  if (r.status === "ok") loadState(); };   // 실패하면 입력한 값을 그대로 둔다
 $("#checkBtn").onclick = async () => { busy(true, "점검 중…"); const r = await post("/api/check"); busy(false);
   $("#checkOut").innerHTML = r.items ? `<table>${r.items.map(i=>`<tr><td>${i.ok?"✔":"✖"}</td><td>${esc(i.label)}</td><td class="muted">${esc(i.detail)}</td></tr>`).join("")}</table>` : esc(r.message); };
 $("#clientBtn").onclick = async () => { const f = $("#clientFile").files[0]; if (!f) return alert("JSON 파일을 선택하세요.");

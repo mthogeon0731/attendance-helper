@@ -286,6 +286,7 @@ class Safety(unittest.TestCase):
         import copy
         import store
         s = copy.deepcopy(store.DEFAULT_SETTINGS)
+        store.validate_settings(s)                      # 처음 받은 상태(설문 원본 없음)도 저장할 수 있어야 함
         s["sources"] = [{"name": "설문A", "type": "general", "sheet": "", "url": "https://docs.google.com/spreadsheets/d/example/edit"}]
         store.validate_settings(s)
         for key, bad in (("min_session_count", None), ("min_session_ratio", 3), ("today_timestamp_width", -1)):
@@ -293,10 +294,57 @@ class Safety(unittest.TestCase):
             t[key] = bad
             with self.assertRaises(core.UserError):
                 store.validate_settings(t)
+        for bad in ({"deadline_time": "1330"},):
+            t = copy.deepcopy(s)
+            t["notice"].update(bad)
+            with self.assertRaises(core.UserError):
+                store.validate_settings(t)
         t = copy.deepcopy(s)
-        t["notice"]["deadline_time"] = "1330"
+        t["sources"][0]["url"] = "아무 글자"
         with self.assertRaises(core.UserError):
             store.validate_settings(t)
+
+    def test_settings_saved_as_differences_and_survive_moving(self):
+        import copy
+        import json
+        import store
+        old = store.DATA_DIR
+        with tempfile.TemporaryDirectory() as td:
+            store.DATA_DIR = Path(td)
+            try:
+                s = store.load_settings()
+                s["notice"]["email"] = "ta@school.test"
+                store.save_settings(s)
+                saved = json.loads((Path(td) / "settings.json").read_text(encoding="utf-8"))
+                self.assertEqual(saved, {"notice": {"email": "ta@school.test"}})   # 이 PC의 절대 경로는 저장 안 함
+                (Path(td) / "settings.json").write_text('\ufeff' + json.dumps({"project_root": "C:\\없는\\경로"}), encoding="utf-8")
+                s = store.load_settings()                                          # BOM·옮겨진 폴더도 동작
+                self.assertEqual(s["project_root"], store.DEFAULT_SETTINGS["project_root"])
+                self.assertTrue(s["_warnings"])
+                self.assertEqual(store.rel(s, Path(s["project_root"]) / "날짜별 출결" / "1202.xlsx"), str(Path("날짜별 출결", "1202.xlsx")))
+            finally:
+                store.DATA_DIR = old
+
+    def test_notice_contact_check(self):
+        self.assertIn("비어", core.notice_contact_problem({"email": "", "phone": "", "signature": ""}))
+        self.assertIn("예시", core.notice_contact_problem({"email": "ta@example.com", "phone": "010-0000-0000", "signature": "TA 홍길동 드림."}))
+        self.assertIsNone(core.notice_contact_problem({"email": "a@b.ac.kr", "phone": "02-1", "signature": "TA 김 드림."}))
+
+    def test_read_marks_imports_direct_and_exceptions(self):
+        import openpyxl
+        import excel_io
+        with tempfile.TemporaryDirectory() as td:
+            wb = openpyxl.Workbook()
+            ws = wb.active
+            ws.title = "명단"
+            ws["D4"], ws["E4"] = "학번", "이름"
+            rows = [(20250001, "ㅇ", None), (20250002, None, "출석예외"), (20250003, None, 20250003), (20250004, "ㅇ", "결석")]
+            for i, (sid, p, k) in enumerate(rows, 5):
+                ws[f"D{i}"], ws[f"E{i}"], ws[f"P{i}"], ws[f"K{i}"] = sid, f"학생{i}", p, k
+            f = Path(td) / "1202.xlsx"
+            wb.save(f)
+            lay = excel_io.Layout("명단", "today", 4, "D", "E", "K", "P", "R", [], 4, [])
+            self.assertEqual(excel_io.read_marks(f, lay), (["20250001", "20250004"], ["20250002"]))
 
     def test_year_detection_formats(self):
         import openpyxl

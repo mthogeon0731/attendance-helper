@@ -127,7 +127,8 @@ def map_columns(header: list, type_cfg: dict, source_name: str) -> dict:
     if len(scores) != want:
         raise UserError(
             f"{source_name}: 점수 문항이 {len(scores)}개로 확인됩니다(설정상 {want}개). "
-            f"헤더를 확인하거나 설정의 제외 열을 조정해 주세요. 문항 열: {', '.join(col_letter(i) for i in scores)}")
+            f"점수가 아닌 열(예: 이메일 주소, 학과)이 섞였다면 설정 탭 → 설문 유형 → '문항에서 제외할 열 제목'에 그 제목을 추가하세요. "
+            f"문항으로 본 열: {', '.join(f'{col_letter(i)}({first_line(header[i])[:20]})' for i in scores)}")
     return {"ts": ts, "id": sid, "name": name, "comment": comment, "scores": scores,
             "score_titles": [first_line(header[i]) for i in scores],
             "excluded": [col_letter(i) for i, h in enumerate(header) if str(h or "").strip() in excluded]}
@@ -332,6 +333,19 @@ def survey_stats(batch: list[Response], titles: list[str], smin: int = 1, smax: 
 
 
 # ---------------------------------------------------------------- 공지문
+PLACEHOLDER_CONTACT = ("example.com", "010-0000-0000", "홍길동")
+
+
+def notice_contact_problem(cfg: dict) -> str | None:
+    """공지문 연락처·서명이 비었거나 예시 값이면 안내 문구(후임자가 바꾸지 않고 쓰는 일 방지)."""
+    values = [str(cfg.get(k) or "").strip() for k in ("email", "phone", "signature")]
+    if not all(values):
+        return "공지문 연락처(이메일·전화)·서명이 비어 있습니다"
+    if any(p in v for v in values for p in PLACEHOLDER_CONTACT):
+        return "공지문 연락처·서명이 예시 값(example.com, 010-0000-0000, 홍길동)입니다"
+    return None
+
+
 def ko_time(dt: datetime) -> str:
     ampm = "오전" if dt.hour < 12 else "오후"
     h = dt.hour % 12 or 12

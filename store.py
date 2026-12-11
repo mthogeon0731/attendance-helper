@@ -58,17 +58,47 @@ def _merge(base, over):
 
 def load_settings() -> dict:
     p = DATA_DIR / "settings.json"
-    saved = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
-    return _merge(DEFAULT_SETTINGS, saved)
+    saved = json.loads(p.read_text(encoding="utf-8-sig")) if p.exists() else {}
+    s = _merge(DEFAULT_SETTINGS, saved)
+    s["_warnings"] = []
+    if not Path(s["project_root"]).exists():  # 다른 PC로 옮긴 data\settings.json 등
+        s["_warnings"].append(f"저장된 프로젝트 루트({s['project_root']})가 없어 프로그램 폴더의 상위 폴더를 사용합니다.")
+        s["project_root"] = DEFAULT_SETTINGS["project_root"]
+    return s
+
+
+def _diff(base, cur):
+    """기본값과 다른 항목만(사전은 재귀, 목록은 통째로)."""
+    out = {}
+    for k, v in cur.items():
+        if k.startswith("_"):
+            continue
+        if isinstance(v, dict) and isinstance(base.get(k), dict):
+            sub = _diff(base[k], v)
+            if sub:
+                out[k] = sub
+        elif k not in base or base[k] != v:
+            out[k] = v
+    return out
 
 
 def save_settings(settings: dict):
-    _write_json(DATA_DIR / "settings.json", settings)
+    """기본값과 다른 값만 저장한다 → 이 PC의 절대 경로(프로젝트 루트)가 고정되지 않아 폴더를 옮겨도 동작."""
+    _write_json(DATA_DIR / "settings.json", _diff(DEFAULT_SETTINGS, settings))
 
 
 def resolve(settings: dict, rel: str) -> Path:
     p = Path(rel)
     return p if p.is_absolute() else Path(settings["project_root"]) / p
+
+
+def rel(settings: dict, path) -> str:
+    """프로젝트 폴더 안이면 상대 경로로(이력·결과를 다른 PC로 옮겨도 열 수 있게)."""
+    p = Path(path)
+    try:
+        return str(p.resolve().relative_to(Path(settings["project_root"]).resolve()))
+    except ValueError:
+        return str(p)
 
 
 def _write_json(path: Path, data):
@@ -107,11 +137,14 @@ def validate_settings(s: dict):
              and t["score_min"] < t["score_max"], f"설문 유형 '{k}'의 문항 수·점수 범위")
         need(t.get("output") in ("today", "special_file"), f"설문 유형 '{k}'의 저장 방식")
         need(t["output"] != "special_file" or str(t.get("special_file") or "").strip(), f"설문 유형 '{k}'의 지정 결과 파일")
-    names = [x.get("name", "").strip() for x in s.get("sources", [])]
-    need(names and all(names) and len(set(names)) == len(names), "설문 원본 이름은 비어 있지 않고 서로 달라야 합니다")
+    names = [str(x.get("name", "")).strip() for x in s.get("sources", [])]  # 원본이 아직 없어도 저장 가능
+    need(all(names), "설문 원본 이름이 비어 있는 행이 있습니다")
+    need(len(set(names)) == len(names), "설문 원본 이름이 서로 겹칩니다")
     for x in s.get("sources", []):
         need(x.get("type") in types, f"설문 원본 '{x.get('name')}'의 유형")
-        need("/d/" in str(x.get("url", "")) or str(x.get("url", "")).strip(), f"설문 원본 '{x.get('name')}'의 주소")
+        url = str(x.get("url", "")).strip()
+        need("docs.google.com/spreadsheets/d/" in url or re.fullmatch(r"[A-Za-z0-9_-]{20,}", url),
+             f"설문 원본 '{x.get('name')}'의 주소가 Google 스프레드시트 주소(https://docs.google.com/spreadsheets/d/…) 형식이 아닙니다")
     n = s.get("notice") or {}
     need(isinstance(n.get("deadline_weekday"), int) and 0 <= n["deadline_weekday"] <= 6, "SAINT 반영 요일")
     import re as _re
@@ -171,8 +204,9 @@ class History:
 
 
 def seed_history(settings: dict, history: History, layout, today_sheet: str):
-    """최초 실행: 기존 날짜별 출결 파일을 '이미 처리된 수업'으로 가져오고 12/9 출석 예외를 연동한다."""
-    from excel_io import read_direct_marks, year_of_existing
+    """최초 실행(이력이 없을 때): 기존 날짜별 출결 파일을 '이미 처리된 수업'으로 가져온다.
+    P열 'ㅇ' → 직접 결석, K열 '출석예외' → 그 수업의 출석 예외. data/seed_exceptions.json도 함께 연동."""
+    from excel_io import read_marks, year_of_existing
     history.ensure()
     att_dir = resolve(settings, settings["attendance_dir"])
     for f in sorted(att_dir.glob("*.xlsx")) if att_dir.exists() else []:
@@ -186,16 +220,18 @@ def seed_history(settings: dict, history: History, layout, today_sheet: str):
             continue
         s = history.data["sessions"].setdefault(d, {"date": d, "runs": []})
         try:
-            s.setdefault("direct_absent_ids", read_direct_marks(f, layout))
+            direct, excepted = read_marks(f, layout)
+            s.setdefault("direct_absent_ids", direct)
+            for sid in excepted:
+                if sid not in history.data["exceptions"].get(d, {}):
+                    name = next((x.name for x in layout.students if x.id == sid), "")
+                    history.set_exception(d, sid, True, f"기존 결과 파일 {f.name}의 K열 '출석예외'", name)
         except Exception as e:  # 열 수 없어도 '처리된 수업'으로는 남겨 재처리 확인을 받게 한다
             s.setdefault("direct_absent_ids", [])
             s["direct_absent_unknown"] = True
             history.data.setdefault("seed_warnings", []).append(f"{f.name}: 직접 결석 입력을 읽지 못함({e})")
-        if d == "2026-12-09":
-            s.setdefault("source", "특강 사후조사1")
-            s.setdefault("type", "special_post")
         s["runs"].append({"at": datetime.fromtimestamp(f.stat().st_mtime).isoformat(timespec="seconds"),
-                          "imported": True, "files": {"attendance": str(f)}})
+                          "imported": True, "files": {"attendance": rel(settings, f)}})
     for d, ids in seed_exceptions().items():
         for sid in ids:
             if sid not in history.data["exceptions"].get(d, {}):

@@ -84,6 +84,13 @@ class Google:
         self.token_path.write_text(json.dumps(tok), encoding="utf-8")
 
     def disconnect(self):
+        """Google 쪽 권한도 취소(가능하면)하고 이 컴퓨터의 토큰을 지운다. 인수인계 전 전임자가 실행."""
+        if self.token_path.exists():
+            try:
+                tok = json.loads(self.token_path.read_text(encoding="utf-8"))
+                self._post("https://oauth2.googleapis.com/revoke", {"token": tok.get("refresh_token") or tok.get("access_token", "")})
+            except Exception:
+                pass  # 이미 만료·취소된 경우 등: 로컬 삭제는 계속
         self.token_path.unlink(missing_ok=True)
 
     def _token(self) -> str:

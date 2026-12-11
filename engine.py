@@ -6,6 +6,7 @@ import os
 import shutil
 import tempfile
 import threading
+import time
 import traceback
 from datetime import date, datetime
 from pathlib import Path
@@ -13,7 +14,7 @@ from pathlib import Path
 import core
 import excel_io as xio
 from core import EXCEPTION_MARK, KST, QR_ABSENT, UserError
-from store import DATA_DIR, History, resolve, seed_history
+from store import DATA_DIR, History, rel, resolve, seed_history
 
 LOCK = threading.RLock()  # 동시 처리 방지(중복 클릭). 같은 스레드의 정정→재처리만 재진입 허용
 
@@ -41,7 +42,7 @@ def fetch_all(settings: dict, google) -> dict:
                             "sheet": data["sheet"], "url": src["url"], "mapping": mapping,
                             "responses": responses, "bad_ts": bad}
     if not out:
-        raise UserError("사용할 설문 원본이 설정되지 않았습니다.")
+        raise UserError("사용할 설문 원본이 없습니다. 설정 탭 → 설문 원본 → [원본 추가]로 Google 설문 응답 시트 주소를 넣어 주세요.")
     return out
 
 
@@ -129,7 +130,7 @@ def _process(req, s, history: History, fetch, now):
         else:
             mmdd = att_dir / f"{cdate:%m%d}.xlsx"
             # 같은 MMDD 파일을 다른 수업일(=다른 연도)의 이력이 쓰고 있으면 연도 포함 이름
-            owned = any(Path(r.get("files", {}).get("attendance", "")).resolve() == mmdd.resolve()
+            owned = any(r.get("files", {}).get("attendance") and resolve(s, r["files"]["attendance"]).resolve() == mmdd.resolve()
                         for sd, ss in history.sessions.items() if sd != d for r in ss.get("runs", []))
             stem = (f"{cdate:%Y%m%d}" if owned else
                     core.output_stem(cdate, xio.year_of_existing(mmdd, s["today_sheet"]) if mmdd.exists() else None))
@@ -162,17 +163,24 @@ def _process(req, s, history: History, fetch, now):
         out.mkdir()
         tmp = {k: out / p.name for k, p in targets.items()}
         special_info = {}
-        with xio.Excel() as xl:
-            xio.build_attendance(xl, tpl, tmp["attendance"], layout, att["direct"], today_rows, k_values,
-                                 s.get("today_timestamp_width"))
-            if special:
-                before = work / "special_before.xlsx"
-                before.write_bytes(xio.read_shared(targets["special"]))
-                sl = xio.inspect_special(before, tcfg["score_count"], tcfg.get("special_sheet", ""))
-                special_info = xio.build_special(xl, before, tmp["special"], sl, special_rows)
-            else:
-                xio.export_today_only(xl, tmp["attendance"], layout.today_sheet, tmp["survey"])
-        xio.excel_reopen_check(list(tmp.values()))
+        for attempt in range(3):  # Excel이 계속 '바쁨'으로 거부하면 Excel 단계만 처음부터 다시
+            try:
+                with xio.Excel() as xl:
+                    xio.build_attendance(xl, tpl, tmp["attendance"], layout, att["direct"], today_rows, k_values,
+                                         s.get("today_timestamp_width"))
+                    if special:
+                        before = work / "special_before.xlsx"
+                        before.write_bytes(xio.read_shared(targets["special"]))
+                        sl = xio.inspect_special(before, tcfg["score_count"], tcfg.get("special_sheet", ""))
+                        special_info = xio.build_special(xl, before, tmp["special"], sl, special_rows)
+                    else:
+                        xio.export_today_only(xl, tmp["attendance"], layout.today_sheet, tmp["survey"])
+                xio.excel_reopen_check(list(tmp.values()))
+                break
+            except Exception as e:
+                if not xio.is_busy(e) or attempt == 2:
+                    raise
+                time.sleep(3)
 
         problems, vinfo = xio.verify_attendance(tpl, tmp["attendance"], layout, att["direct"], today_rows, k_values,
                                                 att["final"], s.get("today_timestamp_width"))
@@ -209,8 +217,8 @@ def _process(req, s, history: History, fetch, now):
         try:
             history.record_run(d, {"date": d, "source": sel["source"], "type": sel["type"], "direct_absent_ids": ids,
                                    "direct_absent_unknown": False, "deadline_override": deadline_override},
-                               {"at": now.isoformat(timespec="seconds"), "files": {k: str(v) for k, v in targets.items()},
-                                "backups": backups, "counts": result["counts"], "excel_verified": True,
+                               {"at": now.isoformat(timespec="seconds"), "files": {k: rel(s, v) for k, v in targets.items()},
+                                "backups": [rel(s, b) for b in backups], "counts": result["counts"], "excel_verified": True,
                                 "responses": len(batch)}, result)
             history.save()
         except Exception as e:
@@ -291,8 +299,9 @@ def _result(s, sel, src, tcfg, layout, by_row, ids, dups, att, checks, stats, ex
                         + ", ".join(f"{by_row[r].id} {by_row[r].name}" for r in sub_direct) + " (입력대로 결석 처리)")
     if checks["unknown_ids"]:
         warnings.append(f"명단과 일치하지 않는 응답 학번 {len(checks['unknown_ids'])}건(자동 교정·출석 처리하지 않음). 아래 '설문 확인 사항' 참고")
-    if not (s["notice"].get("email") and s["notice"].get("phone")):
-        warnings.append("공지문의 문의 연락처(이메일·전화)가 비어 있습니다. 설정 탭 → 공지문에서 입력하세요.")
+    contact = core.notice_contact_problem(s["notice"])
+    if contact:
+        warnings.insert(0, f"{contact}. 공지문을 쓰기 전에 설정 탭 → 공지문에서 본인 연락처·서명을 입력하세요.")
     if checks["blank_ids"]:
         warnings.append(f"학번이 비어 있는 응답 {len(checks['blank_ids'])}건(고유 응답자 수에서 제외, 원본 그대로 저장)")
     if checks["duplicates"]:
@@ -355,9 +364,9 @@ def _result(s, sel, src, tcfg, layout, by_row, ids, dups, att, checks, stats, ex
                    "raw": [{"row": r.row, "time": r.ts_text, "id": show(r.sid), "name": show(r.name),
                             "scores": [show(v) for v in r.scores], "comment": show(r.comment)} for r in batch]},
         "strays": [r.brief() for r in sel["strays"]],
-        "notice": {**notice, "path": str(targets["notice"])},
-        "files": {k: str(v) for k, v in targets.items()},
-        "backups": backups,
+        "notice": {**notice, "path": rel(s, targets["notice"])},
+        "files": {k: rel(s, v) for k, v in targets.items()},
+        "backups": [rel(s, b) for b in backups],
         "verification": {
             "excel": "Microsoft Excel에서 복구 없이 열기·전체 재계산·저장 확인",
             "checks": [

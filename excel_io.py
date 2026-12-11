@@ -9,6 +9,7 @@ from __future__ import annotations
 import ctypes
 import os
 import re
+import time
 import zipfile
 from ctypes import wintypes
 from dataclasses import dataclass, field
@@ -202,6 +203,25 @@ def inspect_special(path: Path, score_count: int, sheet: str = "") -> SpecialLay
 
 
 # ---------------------------------------------------------------- Excel COM
+EXCEL_BUSY = (-2147418111, -2147417846)  # RPC_E_CALL_REJECTED, RPC_E_SERVERCALL_RETRYLATER: Excel이 잠시 바쁨
+
+
+def is_busy(e: Exception) -> bool:
+    return bool(getattr(e, "args", None)) and e.args[0] in EXCEL_BUSY
+
+
+def com_retry(fn, seconds: float = 30):
+    """Excel이 시작·파일 열기 중이라 호출을 거부하면 잠시 후 다시 시도한다."""
+    deadline = time.monotonic() + seconds
+    while True:
+        try:
+            return fn()
+        except Exception as e:
+            if not is_busy(e) or time.monotonic() > deadline:
+                raise
+            time.sleep(0.25)
+
+
 class Excel:
     """사용자가 열어 둔 Excel과 분리된 새 인스턴스. 끝나면 이 인스턴스만 종료한다."""
 
@@ -215,11 +235,8 @@ class Excel:
             pythoncom.CoUninitialize()
             raise UserError("Microsoft Excel을 실행할 수 없습니다. 이 프로그램은 Excel이 설치된 Windows에서 동작합니다. "
                             f"(Excel 미검증) {e}")
-        self.app.Visible = False
-        self.app.DisplayAlerts = False
-        self.app.ScreenUpdating = False
-        self.app.EnableEvents = False
-        self.app.AskToUpdateLinks = False
+        for prop in ("Visible", "DisplayAlerts", "ScreenUpdating", "EnableEvents", "AskToUpdateLinks"):
+            com_retry(lambda: setattr(self.app, prop, False))
         self.mine = set()    # 이 인스턴스에서 우리가 연 파일만 닫는다
         self.handle = None   # 우리가 띄운 프로세스의 핸들(시작 시점에 확보 → PID 재사용 문제 없음)
         try:
@@ -234,11 +251,13 @@ class Excel:
 
     def open(self, path: Path):
         try:
-            wb = self.app.Workbooks.Open(str(path), 0, False, None, None, None, True, None, None, False, False,
-                                         None, False, False, XL_NORMAL_LOAD)
+            wb = com_retry(lambda: self.app.Workbooks.Open(str(path), 0, False, None, None, None, True, None, None,
+                                                           False, False, None, False, False, XL_NORMAL_LOAD))
         except Exception as e:
+            if is_busy(e):
+                raise
             raise UserError(f"Excel이 '{Path(path).name}' 파일을 복구 없이 열지 못했습니다(복구 경고 가능성). {e}")
-        self.mine.add(wb.FullName.lower())
+        self.mine.add(com_retry(lambda: wb.FullName).lower())
         return wb
 
     def __exit__(self, *exc):
@@ -634,14 +653,20 @@ def year_of_existing(path: Path, today_sheet: str) -> int | None:
     return year_from_content(path, today_sheet) or datetime.fromtimestamp(path.stat().st_mtime).year
 
 
-def read_direct_marks(path: Path, layout: Layout) -> list[str]:
-    """기존 결과 파일의 P열 ㅇ 학번(이력 가져오기용). 그 파일 자체의 명단 행 전체를 본다(학기별 인원 차이)."""
+def read_marks(path: Path, layout: Layout) -> tuple[list[str], list[str]]:
+    """기존 결과 파일에서 (P열 ㅇ 직접 결석 학번, K열 '출석예외' 학번). 그 파일 자체의 명단 행 전체를 본다."""
     import io
     ws = openpyxl.load_workbook(io.BytesIO(read_shared(path)), read_only=True)[layout.roster_sheet]
     idc = openpyxl.utils.column_index_from_string(layout.id_col) - 1
     pc = openpyxl.utils.column_index_from_string(layout.direct_col) - 1
-    ids = []
+    kc = openpyxl.utils.column_index_from_string(layout.qr_col) - 1
+    direct, excepted = [], []
     for row in ws.iter_rows(min_row=layout.header_row + 1, values_only=True):
-        if len(row) > max(idc, pc) and row[pc] == ABSENT_MARK and _is_id(row[idc]):
-            ids.append(str(int(row[idc])) if not isinstance(row[idc], str) else row[idc].strip())
-    return ids
+        if len(row) <= max(idc, pc, kc) or not _is_id(row[idc]):
+            continue
+        sid = str(int(row[idc])) if not isinstance(row[idc], str) else row[idc].strip()
+        if row[pc] == ABSENT_MARK:
+            direct.append(sid)
+        if row[kc] == EXCEPTION_MARK:
+            excepted.append(sid)
+    return direct, excepted
