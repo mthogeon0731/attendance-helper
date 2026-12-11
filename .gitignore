@@ -1,0 +1,14 @@
+# 처리 이력·설정(학생 학번 포함)과 로그
+data/
+# 파이썬 캐시·가상환경
+__pycache__/
+*.pyc
+.venv/
+# 인증정보(원래 %USERPROFILE%\.attendance-helper 에 저장되지만 실수 방지)
+client_secret*.json
+google_client.json
+google_token.json
+# 결과물·임시 파일
+*.xlsx
+*.new
+*.tmp

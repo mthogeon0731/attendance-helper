@@ -1,0 +1,72 @@
+{
+  "project_root": "C:\\경로\\프로젝트 폴더",
+  "template_path": "날짜별 출결/출결 양식_최종.xlsx",
+  "attendance_dir": "날짜별 출결",
+  "survey_dir": "날짜별 설문",
+  "notice_dir": "결석 공지",
+  "backup_subdir": "백업",
+  "roster_sheet": "saint-26 1학기",
+  "today_sheet": "today",
+  "today_timestamp_width": 30,
+  "min_session_count": 10,
+  "min_session_ratio": 0.3,
+  "sources": [
+    {
+      "name": "설문1",
+      "type": "general",
+      "sheet": "",
+      "url": "https://docs.google.com/spreadsheets/d/<설문1 응답 시트 ID>/edit"
+    },
+    {
+      "name": "설문2",
+      "type": "general",
+      "sheet": "",
+      "url": "https://docs.google.com/spreadsheets/d/<설문2 응답 시트 ID>/edit"
+    },
+    {
+      "name": "설문3",
+      "type": "general",
+      "sheet": "",
+      "url": "https://docs.google.com/spreadsheets/d/<설문3 응답 시트 ID>/edit"
+    },
+    {
+      "name": "특강 사후조사1",
+      "type": "special_post",
+      "sheet": "",
+      "url": "https://docs.google.com/spreadsheets/d/<사후조사 응답 시트 ID>/edit"
+    }
+  ],
+  "survey_types": {
+    "general": {
+      "label": "일반 수업 설문(6문항)",
+      "score_count": 6,
+      "score_min": 1,
+      "score_max": 5,
+      "excluded_headers": [
+        "점수"
+      ],
+      "output": "today"
+    },
+    "special_post": {
+      "label": "특강 사후설문(17문항)",
+      "score_count": 17,
+      "score_min": 1,
+      "score_max": 5,
+      "excluded_headers": [
+        "점수"
+      ],
+      "output": "special_file",
+      "special_file": "사후설문 결과/미래를쓰다_사후설문.xlsx",
+      "special_sheet": ""
+    }
+  },
+  "notice": {
+    "class_label": "대면수업",
+    "email": "ta@example.com",
+    "phone": "010-0000-0000",
+    "signature": "TA 홍길동 드림.",
+    "deadline_weekday": 4,
+    "deadline_time": "13:30"
+  },
+  "port": 8765
+}

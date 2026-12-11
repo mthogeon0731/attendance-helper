@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>글쓰기센터 출결 처리</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--line:#e3e6eb;--text:#1d2330;--muted:#667085;--blue:#2457d6;--blue-soft:#e8eefc;--green:#137a3f;--green-soft:#e6f4ec;--amber:#8a5a00;--amber-soft:#fff4dc;--red:#b42318;--red-soft:#fdecea}
+*{box-sizing:border-box}
+body{margin:0;font-family:"Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif;background:var(--bg);color:var(--text);font-size:15px;line-height:1.5}
+header{background:#fff;border-bottom:1px solid var(--line);padding:14px 24px;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+header h1{font-size:19px;margin:0}
+.chip{font-size:13px;padding:3px 10px;border-radius:99px;background:var(--line)}
+.chip.ok{background:var(--green-soft);color:var(--green)}.chip.bad{background:var(--red-soft);color:var(--red)}
+nav{margin-left:auto;display:flex;gap:4px}
+nav button{border:0;background:none;padding:8px 14px;border-radius:8px;font:inherit;cursor:pointer;color:var(--muted)}
+nav button.on{background:var(--blue-soft);color:var(--blue);font-weight:600}
+main{max-width:1100px;margin:0 auto;padding:20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 20px;margin-bottom:16px}
+h2{font-size:17px;margin:0 0 12px}h3{font-size:15px;margin:16px 0 8px}
+textarea{width:100%;font:14px/1.5 Consolas,"Malgun Gothic",monospace;border:1px solid var(--line);border-radius:8px;padding:10px}
+#ids{height:150px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+button.btn{font:inherit;border:1px solid var(--line);background:#fff;border-radius:8px;padding:8px 14px;cursor:pointer}
+button.btn:hover{border-color:#b8c0cc}
+button.primary{background:var(--blue);color:#fff;border-color:var(--blue);font-weight:600;padding:10px 22px}
+button.primary:hover{background:#1c47b3}
+button.small{padding:3px 9px;font-size:13px}
+button:disabled{opacity:.5;cursor:not-allowed}
+.muted{color:var(--muted);font-size:13px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.stat{border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.stat b{display:block;font-size:22px}.stat span{font-size:13px;color:var(--muted)}
+.stat.hl{border-color:var(--blue);background:var(--blue-soft)}
+.box{border-radius:10px;padding:12px 14px;margin:10px 0}
+.box.ok{background:var(--green-soft);color:#0b4f29}.box.warn{background:var(--amber-soft);color:#5c3c00}.box.err{background:var(--red-soft);color:#7a1910}.box.info{background:var(--blue-soft)}
+.box ul{margin:6px 0 0;padding-left:20px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+th{background:#fafbfc;font-weight:600;color:#344054}
+td.num,th.num{text-align:right}
+.bar{display:inline-block;height:10px;background:var(--blue);border-radius:2px;vertical-align:middle}
+#notice{height:420px;font-family:"Malgun Gothic",sans-serif}
+.busy{position:fixed;inset:0;background:rgba(255,255,255,.75);display:none;align-items:center;justify-content:center;z-index:9;flex-direction:column;gap:12px;font-weight:600}
+.spin{width:38px;height:38px;border:4px solid var(--blue-soft);border-top-color:var(--blue);border-radius:50%;animation:s 1s linear infinite}
+@keyframes s{to{transform:rotate(360deg)}}
+details summary{cursor:pointer;color:var(--blue)}
+input[type=text],input[type=number],input[type=datetime-local],select{font:inherit;border:1px solid var(--line);border-radius:6px;padding:5px 8px}
+.form td{border:0;padding:4px 6px}.form td:first-child{width:220px;color:#344054}
+.form input[type=text]{width:100%}
+.hide{display:none}
+.tag{font-size:12px;padding:1px 7px;border-radius:99px;background:var(--line);margin-left:4px}
+.tag.blue{background:var(--blue-soft);color:var(--blue)}
+code{background:#f0f2f5;padding:1px 5px;border-radius:4px}
+</style>
+</head>
+<body>
+<header>
+  <h1>글쓰기센터 출결 처리</h1>
+  <span id="gchip" class="chip">Google 확인 중</span>
+  <nav>
+    <button data-tab="run" class="on">출결 처리</button>
+    <button data-tab="hist">처리 이력</button>
+    <button data-tab="set">설정</button>
+  </nav>
+</header>
+<div class="busy" id="busy"><div class="spin"></div><div id="busymsg">처리 중…</div><div class="muted">Excel이 파일을 만들고 검증하는 동안 1~2분 걸릴 수 있습니다. 창을 닫지 마세요.</div></div>
+<main>
+<section id="tab-run">
+  <div class="card">
+    <h2>결석자 학번</h2>
+    <textarea id="ids" placeholder="결석자 학번을 붙여넣으세요 (줄바꿈·공백·탭·쉼표로 구분)"></textarea>
+    <div class="row" style="margin-top:10px">
+      <button class="btn primary" id="runBtn">출결 처리</button>
+      <button class="btn" id="noneBtn" title="직접 입력할 결석자가 없는 수업. 설문 미제출자는 결석 처리됩니다.">결석자 없음으로 처리</button>
+      <span id="preview" class="muted"></span>
+    </div>
+    <details style="margin-top:12px"><summary>고급 옵션 (보통은 사용하지 않음)</summary>
+      <div style="margin-top:10px" class="row">
+        <button class="btn small" id="loadGroups">설문 응답 묶음 불러오기</button>
+        <select id="sessionSel"><option value="">수업 자동 선택(최신 설문 응답 기준)</option></select>
+      </div>
+      <div style="margin-top:8px" class="row">
+        <label>SAINT 반영 일시 직접 지정 <input type="datetime-local" id="deadline"></label>
+        <span class="muted">비워 두면 수업 주 금요일 오후 1시 30분</span>
+      </div>
+    </details>
+  </div>
+  <div id="result"></div>
+</section>
+
+<section id="tab-hist" class="hide">
+  <div class="card"><h2>수업별 처리 이력</h2><div id="histTable"></div></div>
+  <div class="card"><h2>출석 정정(예외) 이력</h2><div id="excTable"></div></div>
+</section>
+
+<section id="tab-set" class="hide">
+  <div class="card">
+    <h2>Google 연결</h2>
+    <div id="gstatus" class="muted"></div>
+    <ol class="muted" style="margin:8px 0">
+      <li>Google Cloud에서 Sheets API를 켜고 <b>데스크톱 앱</b> OAuth 클라이언트를 만든 뒤 JSON을 받습니다(README 참고).</li>
+      <li>아래에서 JSON 파일을 선택해 등록합니다. 인증정보는 OneDrive 밖 <code id="secretDir"></code>에 저장됩니다.</li>
+      <li>[Google 연결] → 설문 시트를 볼 수 있는 Google 계정으로 로그인·허용합니다(읽기 전용).</li>
+    </ol>
+    <div class="row">
+      <input type="file" id="clientFile" accept=".json">
+      <button class="btn" id="clientBtn">클라이언트 JSON 등록</button>
+      <button class="btn primary" id="connectBtn">Google 연결</button>
+      <button class="btn" id="disconnectBtn">연결 해제</button>
+    </div>
+  </div>
+  <div class="card">
+    <h2>설정 점검</h2>
+    <button class="btn" id="checkBtn">양식·폴더·Excel·설문 원본 점검</button>
+    <div id="checkOut"></div>
+  </div>
+  <div class="card">
+    <h2>경로·양식</h2>
+    <table class="form" id="pathForm"></table>
+    <h3>설문 원본</h3>
+    <table id="srcTable"></table>
+    <button class="btn small" id="addSrc" style="margin-top:6px">원본 추가</button>
+    <h3>설문 유형과 저장 양식</h3>
+    <div id="typeForms"></div>
+    <h3>공지문</h3>
+    <table class="form" id="noticeForm"></table>
+    <div class="row" style="margin-top:14px"><button class="btn primary" id="saveSet">설정 저장</button><span id="saveMsg" class="muted"></span></div>
+  </div>
+</section>
+</main>
+
+<script>
+const TOKEN = "__TOKEN__";
+let STATE = null, LAST_REQ = null, SETTINGS = null;
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+async function post(path, body){
+  const r = await fetch(path, {method:"POST", headers:{"Content-Type":"application/json","X-App-Token":TOKEN}, body:JSON.stringify(body||{})});
+  return r.json();
+}
+async function get(path){ const r = await fetch(path, {headers:{"X-App-Token":TOKEN}}); return r.json(); }
+function busy(on, msg){ $("#busy").style.display = on ? "flex" : "none"; $("#busymsg").textContent = msg || "처리 중…";
+  document.querySelectorAll("button").forEach(b => b.disabled = on); }
+
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => showTab(b.dataset.tab));
+function showTab(t){
+  document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.tab === t));
+  ["run","hist","set"].forEach(x => $("#tab-"+x).classList.toggle("hide", x !== t));
+  if (t !== "run") loadState();
+}
+
+async function loadState(){
+  STATE = await get("/api/state");
+  SETTINGS = STATE.settings;
+  const g = STATE.google;
+  $("#gchip").textContent = g.connected ? "Google 연결됨" : (g.client ? "Google 연결 필요" : "Google 설정 필요");
+  $("#gchip").className = "chip " + (g.connected ? "ok" : "bad");
+  $("#gstatus").innerHTML = `클라이언트: ${g.client ? "등록됨" : "없음"} · 계정 연결: ${g.connected ? "연결됨" : "안 됨"} · 리디렉션 주소 <code>${esc(STATE.redirect_uri)}</code>`;
+  $("#secretDir").textContent = g.secret_dir;
+  renderHistory(STATE.history); renderSettings();
+}
+
+// ---------- 입력 미리보기(최종 판단은 서버)
+$("#ids").addEventListener("input", () => {
+  const toks = $("#ids").value.split(/[\s,]+/).filter(Boolean);
+  const ok = new Set(toks.filter(t => /^[0-9]{8}$/.test(t)));
+  const bad = toks.filter(t => !/^[0-9]{8}$/.test(t));
+  $("#preview").textContent = toks.length ? `학번 ${ok.size}개` + (toks.filter(t=>/^[0-9]{8}$/.test(t)).length > ok.size ? " (중복 제외)" : "") + (bad.length ? ` · 확인 필요 ${bad.length}개` : "") : "";
+});
+
+$("#runBtn").onclick = () => run({ids_text: $("#ids").value});
+$("#noneBtn").onclick = () => { if (confirm("직접 입력할 결석자 없이 처리합니다(설문 미제출자는 결석). 진행할까요?")) run({no_absent: true}); };
+
+function baseReq(){
+  const r = {deadline_override: $("#deadline").value.replace("T", " ")};  // 빈칸 = 수업 주 금요일 기본값
+  const sel = $("#sessionSel").value; if (sel) r.session = JSON.parse(sel);
+  return r;
+}
+// 확인 패널의 버튼은 '지금' 입력칸 내용으로 다시 요청한다
+const freshReq = extra => Object.assign({}, LAST_REQ, LAST_REQ && !LAST_REQ.no_absent ? {ids_text: $("#ids").value} : {}, extra);
+async function run(req, keepBase){
+  req = keepBase ? req : Object.assign(baseReq(), req);
+  LAST_REQ = req;
+  busy(true, "설문 확인·Excel 처리·검증 중…");
+  let res;
+  try { res = await post("/api/process", req); } catch(e){ res = {status:"error", message:String(e)}; }
+  busy(false); render(res); loadState();
+  if (res.status === "done"){ $("#sessionSel").value = ""; $("#deadline").value = ""; }  // 고급 옵션은 한 번만 적용
+}
+
+// ---------- 결과
+function render(r){
+  const el = $("#result");
+  const s = r.status;
+  if (s === "done") return el.innerHTML = done(r), bindDone(r);
+  if (s === "input_error") return el.innerHTML = `<div class="card"><div class="box err"><b>${esc(r.message)}</b><ul>${(r.items||[]).map(i=>`<li><code>${esc(i.token)}</code> — ${esc(i.reason)}</li>`).join("")}</ul></div></div>`;
+  if (s === "ambiguous" || s === "waiting" || s === "no_session" || s === "no_data"){
+    const list = r.choices || r.groups || [];
+    el.innerHTML = `<div class="card"><div class="box warn"><b>${esc(r.message)}</b></div>${list.length ? `<p>이 수업에 해당하는 설문 응답 묶음을 고르세요. 서로 다른 설문의 응답은 합치지 않습니다.</p>
+      <table><tr><th>날짜</th><th>설문</th><th class=num>응답</th><th>시간</th><th></th></tr>${list.map((g,i)=>`<tr><td>${g.date}</td><td>${esc(g.source)}${g.is_session?'<span class="tag blue">수업 묶음</span>':''}</td><td class=num>${g.count}</td><td>${g.first}~${g.last}</td><td><button class="btn small" data-pick="${i}">이 묶음으로 처리</button></td></tr>`).join("")}</table>`:""}</div>`;
+    el.querySelectorAll("[data-pick]").forEach(b => b.onclick = () => { const g = list[+b.dataset.pick];
+      if (!g.is_session && !confirm(`${g.source} ${g.date} 응답은 ${g.count}건뿐입니다(기준 ${r.threshold}건). 이 묶음으로 처리할까요?`)) return;
+      run(freshReq({session:{date:g.date, source:g.source}}), true); });
+    return;
+  }
+  if (s === "confirm_reprocess"){
+    const prev = r.previous.direct_absent_ids || [];
+    const hasInput = LAST_REQ && (LAST_REQ.ids_text||"").trim();
+    const sess = {date:r.date, source:r.source};
+    el.innerHTML = `<div class="card"><div class="box warn"><b>${esc(r.message)}</b><br>같은 수업을 다시 처리하면 기존 결과를 백업 폴더에 보관한 뒤 업데이트합니다. 이전 직접 결석 입력: ${r.previous.unknown ? "알 수 없음(기존 파일을 읽지 못함)" : prev.length + "명"}</div>
+      <div class="row">
+      ${hasInput ? `<button class="btn" data-m="merge">이전 입력 ${prev.length}명에 이번 학번 추가</button><button class="btn" data-m="replace">이번 입력으로 교체</button>` : ""}
+      ${LAST_REQ && LAST_REQ.no_absent ? `<button class="btn" data-m="replace">결석자 없음으로 교체</button>` : ""}
+      <button class="btn" data-m="keep">이전 입력 그대로 다시 처리(설문 최신화)</button>
+      <button class="btn" data-m="cancel">취소</button></div></div>`;
+    el.querySelectorAll("[data-m]").forEach(b => b.onclick = () => { if (b.dataset.m === "cancel") return el.innerHTML = "";
+      run(freshReq({confirm_reprocess:true, reprocess_mode:b.dataset.m, session:sess}), true); });
+    return;
+  }
+  el.innerHTML = `<div class="card"><div class="box err"><b>${esc(r.message || "오류")}</b>${r.problems ? `<ul>${r.problems.map(p=>`<li>${esc(p)}</li>`).join("")}</ul>` : ""}</div></div>`;
+}
+
+function fileRow(label, p){
+  if (!p) return "";
+  return `<tr><td>${label}</td><td><code>${esc(p)}</code></td><td style="white-space:nowrap">
+    <button class="btn small" data-open="${esc(p)}">열기</button>
+    <button class="btn small" data-folder="${esc(p)}">폴더</button>
+    <a class="btn small" style="text-decoration:none;color:inherit;border:1px solid var(--line);border-radius:8px;padding:3px 9px" href="/api/download?token=${TOKEN}&path=${encodeURIComponent(p)}">다운로드</a></td></tr>`;
+}
+const peopleTable = (rows, extra) => rows.length ? `<table><tr><th>학번</th><th>이름</th>${extra ? extra.head : ""}</tr>${rows.map(p => `<tr><td>${esc(p.id)}</td><td>${esc(p.name)}</td>${extra ? extra.cell(p) : ""}</tr>`).join("")}</table>` : `<p class="muted">없음</p>`;
+
+function done(r){
+  const c = r.counts, sv = r.survey, st = sv.stats, f = r.files;
+  const maxCount = Math.max(1, ...st.questions.flatMap(q => q.distribution.map(d => d.count)));
+  return `<div class="card">
+    <h2>${esc(r.date_label)} 수업 처리 완료 <span class="tag blue">${esc(r.mode_label)}</span> <span class="muted" style="font-weight:normal">처리 시각 ${esc(r.processed_at)}</span></h2>
+    <div class="grid">
+      <div class="stat"><span>수업일</span><b>${esc(r.date)}</b></div>
+      <div class="stat"><span>사용한 설문</span><b style="font-size:17px">${esc(r.source.name)}</b><span>${esc(r.source.first)}~${esc(r.source.last)} · 원본 ${esc(r.source.rows.join("~"))}행</span></div>
+      <div class="stat"><span>직접 입력 결석</span><b>${c.direct}</b></div>
+      <div class="stat"><span>설문 미제출 등 추가 결석</span><b>${c.additional}</b></div>
+      <div class="stat hl"><span>최종 결석(R열)</span><b>${c.final}</b><span>출석 ${c.present} / 수강 ${c.roster}</span></div>
+      <div class="stat"><span>출석 예외 적용</span><b>${c.exceptions}</b></div>
+      <div class="stat"><span>설문 응답</span><b>${c.responses}건</b><span>고유 응답자 ${c.unique_ids}명 · 명단 일치 ${c.matched_students}명</span></div>
+    </div>
+    <div class="box ok"><b>✔ 검증 완료</b> — ${esc(r.verification.excel)}<ul>${r.verification.checks.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>
+      <span class="muted">수식 오류: 새 오류 ${r.verification.errors.new}건 · 양식에 원래 있던 오류 ${r.verification.errors.pre_existing}건 · 조회 불일치(#N/A, 미제출 등 정상 동작) ${r.verification.errors.lookup_no_match}건</span></div>
+    <h3>결과 파일</h3>
+    <table>${fileRow("출결", f.attendance)}${fileRow("설문 결과", f.survey)}${fileRow("특강 사후설문", f.special)}${fileRow("공지문(txt)", f.notice)}</table>
+    ${r.backups.length ? `<p class="muted">기존 파일 백업: ${r.backups.map(esc).join(", ")}</p>` : ""}
+    ${r.warnings.length ? `<div class="box warn"><b>확인할 사항</b><ul>${r.warnings.map(w=>`<li>${esc(w)}</li>`).join("")}</ul></div>` : ""}
+  </div>
+  <div class="card">
+    <div class="row" style="justify-content:space-between"><h2 style="margin:0">결석 공지문</h2><button class="btn primary" id="copyBtn">공지문 복사</button></div>
+    <p class="muted">${r.notice.regenerated ? esc(r.notice.regenerated) + " " : ""}${r.notice.deadline_passed ? "SAINT 반영 예정 시각이 지나 과거 일정 문구로 작성했습니다. " : ""}공지문은 생성만 했습니다(발송·게시하지 않음).</p>
+    <textarea id="notice" readonly>${esc(r.notice.text)}</textarea>
+  </div>
+  <div class="card">
+    <div class="row" style="justify-content:space-between"><h2 style="margin:0">추가 결석자 (설문 미제출 등) ${c.additional}명</h2>
+      ${r.additional.length ? `<button class="btn" id="excAll">추가 결석자 전체 출석 정정</button>` : ""}</div>
+    <p class="muted">정정은 이 수업(${esc(r.date)})에만 적용되는 출석 예외로 기록되며, 설문 원문은 바꾸지 않습니다.</p>
+    ${peopleTable(r.additional, {head:"<th>참고</th><th></th>", cell:p=>`<td class="muted">${p.notes.map(esc).join("<br>")}</td><td><button class="btn small" data-exc="${esc(p.id)}" data-name="${esc(p.name)}">출석으로 정정</button></td>`})}
+    <h3>출석 예외로 제외된 학생 ${r.exceptions.length}명</h3>
+    ${peopleTable(r.exceptions, {head:"<th>메모</th><th>기록 시각</th><th></th>", cell:p=>`<td>${esc(p.note)}${p.effective?"":' <span class="tag">설문 제출·직접 결석 등으로 효과 없음</span>'}</td><td class="muted">${esc(p.added_at)}</td><td><button class="btn small" data-unexc="${esc(p.id)}" data-name="${esc(p.name)}">예외 취소</button></td>`})}
+    <h3>직접 입력한 결석자 ${c.direct}명</h3>
+    ${peopleTable(r.direct, {head:"<th>비고</th>", cell:p=>`<td>${p.submitted ? '<span class="tag">설문 제출 기록 있음</span>' : ""}</td>`})}
+  </div>
+  <div class="card">
+    <h2>설문 결과</h2>
+    <p>응답 <b>${sv.response_count}건</b> · 고유 응답자 <b>${sv.unique_ids}명</b> · 명단 일치 제출자 <b>${sv.matched_students}명</b> · 전체 평균 <b>${st.overall_mean ?? "-"}</b> <span class="muted">(유효 점수 ${st.valid_cells}개)</span></p>
+    <p class="muted">${esc(st.rule)}</p>
+    <p class="muted">응답 시간 분포(한국 시간): ${sv.hourly.map(h=>`${h.hour}시 ${h.count}건`).join(" · ")} · 원본 시간대 ${esc(r.source.timezone)}${r.source.excluded_columns.length ? ` · 사용하지 않은 열: ${r.source.excluded_columns.join(", ")}` : ""}</p>
+    <table><tr><th>#</th><th>문항</th><th class=num>평균</th>${st.questions[0].distribution.map(d=>`<th class=num>${d.score}점</th>`).join("")}<th class=num>빈칸</th><th class=num>비정상</th></tr>
+    ${st.questions.map(q=>`<tr><td>${q.no}</td><td>${esc(q.title)}</td><td class=num><b>${q.mean ?? "-"}</b></td>${q.distribution.map(d=>`<td class=num>${d.count} <span class="bar" style="width:${Math.round(40*d.count/maxCount)}px"></span></td>`).join("")}<td class=num>${q.blank}</td><td class=num>${q.invalid.length}</td></tr>`).join("")}</table>
+    <h3>추가의견 ${st.comments.length}건</h3>
+    ${st.comments.length ? `<table><tr><th>시간</th><th>학번</th><th>이름</th><th>의견</th></tr>${st.comments.map(m=>`<tr><td class=muted>${esc(m.time)}</td><td>${esc(m.id)}</td><td>${esc(m.name)}</td><td style="white-space:pre-wrap">${esc(m.comment)}</td></tr>`).join("")}</table>` : `<p class="muted">없음</p>`}
+    <h3>설문 확인 사항 (자동 교정하지 않음)</h3>
+    <ul>
+      <li>명단과 일치하지 않는 학번 ${sv.unknown_ids.length}건${sv.unknown_ids.map(u=>`<br><code>${esc(u.id)}</code> ${esc(u.name)} · ${esc(u.time)} · 원본 ${u.row}행 ${u.hint ? "— "+esc(u.hint) : ""}`).join("")}</li>
+      <li>학번이 비어 있는 응답 ${(sv.blank_ids||[]).length}건${(sv.blank_ids||[]).map(b=>`<br>${esc(b.name)} · ${esc(b.time)} · 원본 ${b.row}행`).join("")}</li>
+      <li>중복 응답 ${sv.duplicates.length}명${sv.duplicates.map(d=>`<br><code>${esc(d.id)}</code> ${d.count}회 (원본 ${d.rows.join(", ")}행)`).join("")}</li>
+      <li>이름 불일치 ${sv.name_mismatch.length}건${sv.name_mismatch.map(n=>`<br><code>${esc(n.id)}</code> 응답 이름 "${esc(n.name)}" / 명단 "${esc(n.roster_name)}"`).join("")}</li>
+      <li>이번 수업에 포함하지 않은 다른 설문·늦은 응답 ${r.strays.length}건${r.strays.map(x=>`<br>${esc(x.source)} ${esc(x.time)} <code>${esc(x.id)}</code> ${esc(x.name)}`).join("")}</li>
+    </ul>
+    <details><summary>원시 응답 ${sv.raw.length}건 보기 (원본 순서·값 그대로)</summary>
+      <table><tr><th>행</th><th>타임스탬프</th><th>학번</th><th>이름</th><th>점수</th><th>의견</th></tr>${sv.raw.map(x=>`<tr><td>${x.row}</td><td>${esc(x.time)}</td><td>${esc(x.id)}</td><td style="white-space:pre">${esc(x.name)}</td><td>${x.scores.map(esc).join(" ")}</td><td style="white-space:pre-wrap">${esc(x.comment)}</td></tr>`).join("")}</table>
+    </details>
+  </div>`;
+}
+
+function bindDone(r){
+  $("#copyBtn").onclick = async () => { const t = $("#notice"); t.select();
+    try { await navigator.clipboard.writeText(t.value); } catch(e){ document.execCommand("copy"); }
+    $("#copyBtn").textContent = "복사됨 ✓"; setTimeout(() => $("#copyBtn").textContent = "공지문 복사", 1500); };
+  document.querySelectorAll("[data-open]").forEach(b => b.onclick = () => post("/api/open", {path:b.dataset.open}).then(x => x.status !== "ok" && alert(x.message)));
+  document.querySelectorAll("[data-folder]").forEach(b => b.onclick = () => post("/api/open", {path:b.dataset.folder, folder:true}).then(x => x.status !== "ok" && alert(x.message)));
+  const exc = async (ids, action, label) => {
+    const note = prompt(`${label}\n\n${r.date} 수업에만 적용됩니다. 메모(선택):`, "");
+    if (note === null) return;
+    busy(true, "출석 정정 반영·재검증 중…");
+    let res; try { res = await post("/api/exceptions", {date:r.date, ids, action, note}); } catch(e){ res = {status:"error", message:String(e)}; }
+    LAST_REQ = null;
+    if (res.status !== "done") res = {status:"error", problems:res.problems, message:"출석 정정을 반영하지 못했습니다(정정 기록은 되돌렸습니다): " + (res.message || res.status)};
+    busy(false); render(res); loadState();
+  };
+  document.querySelectorAll("[data-exc]").forEach(b => b.onclick = () => exc([b.dataset.exc], "add", `${b.dataset.exc} ${b.dataset.name} 학생을 출석으로 정정합니다.`));
+  document.querySelectorAll("[data-unexc]").forEach(b => b.onclick = () => exc([b.dataset.unexc], "remove", `${b.dataset.unexc} ${b.dataset.name} 학생의 출석 예외를 취소합니다.`));
+  const all = $("#excAll");
+  if (all) all.onclick = () => exc(r.additional.map(p => p.id), "add", `추가 결석자 전체 ${r.additional.length}명을 출석으로 정정합니다:\n` + r.additional.map(p => `${p.id} ${p.name}`).join("\n"));
+}
+
+// ---------- 고급: 응답 묶음 선택
+$("#loadGroups").onclick = async () => {
+  busy(true, "설문 원본 읽는 중…");
+  const r = await post("/api/groups"); busy(false);
+  if (r.status !== "ok") return alert(r.message);
+  $("#sessionSel").innerHTML = `<option value="">수업 자동 선택(최신 설문 응답 기준)</option>` + r.groups.map(g =>
+    `<option value='${esc(JSON.stringify({date:g.date, source:g.source}))}'>${g.date} · ${esc(g.source)} · ${g.count}건 (${g.first}~${g.last})${g.is_session ? "" : " · 기준 미만"}</option>`).join("");
+};
+
+// ---------- 이력
+function renderHistory(h){
+  $("#histTable").innerHTML = h.sessions.length ? `<table><tr><th>수업일</th><th>설문</th><th class=num>직접 결석</th><th class=num>최종 결석</th><th class=num>출석 예외</th><th class=num>처리</th><th>마지막 처리</th><th></th></tr>
+    ${h.sessions.map(s=>`<tr><td>${s.date}</td><td>${esc(s.source)}</td><td class=num>${s.direct}</td><td class=num>${s.final ?? "-"}</td><td class=num>${s.exceptions}</td><td class=num>${s.runs}</td><td class=muted>${esc(s.last_at)}${s.imported ? " (기존 파일 가져옴)" : ""}</td>
+    <td>${s.has_result ? `<button class="btn small" data-res="${s.date}">결과 보기</button>` : ""} ${s.files.attendance ? `<button class="btn small" data-open="${esc(s.files.attendance)}">출결 열기</button>` : ""}</td></tr>`).join("")}</table>` : `<p class="muted">아직 없음</p>`;
+  $("#excTable").innerHTML = h.exception_log.length ? `<table><tr><th>기록 시각</th><th>수업일</th><th>학번</th><th>이름</th><th>구분</th><th>메모</th></tr>${h.exception_log.map(e=>`<tr><td class=muted>${esc(e.at)}</td><td>${e.date}</td><td>${esc(e.id)}</td><td>${esc(e.name)}</td><td>${esc(e.action)}</td><td>${esc(e.note)}</td></tr>`).join("")}</table>` : `<p class="muted">없음</p>`;
+  document.querySelectorAll("[data-res]").forEach(b => b.onclick = async () => { const r = await get("/api/result?date=" + b.dataset.res); showTab("run"); render(r); });
+  document.querySelectorAll("#histTable [data-open]").forEach(b => b.onclick = () => post("/api/open", {path:b.dataset.open}).then(x => x.status !== "ok" && alert(x.message)));
+}
+
+// ---------- 설정
+const PATHS = [["project_root","프로젝트 루트"],["template_path","출결 원본 양식"],["attendance_dir","출결 저장 폴더 (MMDD.xlsx)"],["survey_dir","설문 저장 폴더 (MMDD_.xlsx)"],["notice_dir","공지문 저장 폴더"],["backup_subdir","백업 하위 폴더 이름"],["roster_sheet","명단 시트"],["today_sheet","설문 시트(today)"],["today_timestamp_width","today 타임스탬프 열 너비(비우면 유지)"],["min_session_count","수업 묶음 최소 응답 수"],["min_session_ratio","수업 묶음 최소 비율(수강생 대비)"]];
+const NOTICE = [["class_label","수업 표기"],["email","문의 이메일"],["phone","문의 전화"],["signature","서명"],["deadline_time","SAINT 반영 시각(HH:MM)"]];
+function input(path, val, type){ return `<input type="${type||"text"}" data-path="${path}" value="${esc(val)}">`; }
+function renderSettings(){
+  const s = SETTINGS;
+  $("#pathForm").innerHTML = PATHS.map(([k,l]) => `<tr><td>${l}</td><td>${input(k, s[k])}</td></tr>`).join("") + `<tr><td></td><td class="muted">상대 경로는 프로젝트 루트 기준입니다.</td></tr>`;
+  const types = Object.keys(s.survey_types);
+  $("#srcTable").innerHTML = `<tr><th>이름</th><th>Google Sheets 주소</th><th>유형</th><th>시트(비우면 첫 시트)</th><th>사용</th><th></th></tr>` + s.sources.map((x,i) => `<tr>
+    <td>${input(`sources.${i}.name`, x.name)}</td><td>${input(`sources.${i}.url`, x.url)}</td>
+    <td><select data-path="sources.${i}.type">${types.map(t=>`<option ${t===x.type?"selected":""} value="${t}">${esc(s.survey_types[t].label)}</option>`).join("")}</select></td>
+    <td>${input(`sources.${i}.sheet`, x.sheet||"")}</td><td><input type="checkbox" data-path="sources.${i}.enabled" ${x.enabled===false?"":"checked"}></td>
+    <td><button class="btn small" data-delsrc="${i}">삭제</button></td></tr>`).join("");
+  document.querySelectorAll("[data-delsrc]").forEach(b => b.onclick = () => { readSettings(); SETTINGS.sources.splice(+b.dataset.delsrc,1); renderSettings(); });
+  $("#typeForms").innerHTML = types.map(t => { const c = s.survey_types[t]; return `<table class="form"><tr><td><b>${esc(t)}</b></td><td></td></tr>
+    <tr><td>이름</td><td>${input(`survey_types.${t}.label`, c.label)}</td></tr>
+    <tr><td>점수 문항 수</td><td>${input(`survey_types.${t}.score_count`, c.score_count, "number")} 점수 범위 ${input(`survey_types.${t}.score_min`, c.score_min, "number")} ~ ${input(`survey_types.${t}.score_max`, c.score_max, "number")}</td></tr>
+    <tr><td>문항에서 제외할 열 제목(쉼표)</td><td>${input(`survey_types.${t}.excluded_headers`, (c.excluded_headers||[]).join(","))}</td></tr>
+    <tr><td>저장 방식</td><td><select data-path="survey_types.${t}.output"><option value="today" ${c.output==="today"?"selected":""}>출결 today + MMDD_.xlsx</option><option value="special_file" ${c.output==="special_file"?"selected":""}>지정 결과 파일(today 비움)</option></select></td></tr>
+    <tr><td>지정 결과 파일</td><td>${input(`survey_types.${t}.special_file`, c.special_file||"")}</td></tr>
+    <tr><td>지정 결과 파일의 시트(비우면 첫 시트)</td><td>${input(`survey_types.${t}.special_sheet`, c.special_sheet||"")}</td></tr></table>`; }).join("")
+    + `<button class="btn small" id="addType">특강 설문 유형 추가</button> <span class="muted">새 특강마다 별도 결과 파일을 쓰려면 유형을 추가하고, 설문 원본의 유형을 그것으로 지정하세요.</span>`;
+  $("#addType").onclick = () => { const key = prompt("새 유형 키(영문, 예: special_ai)", "special_" + (Object.keys(SETTINGS.survey_types).length));
+    if (!key || !/^[A-Za-z0-9_]+$/.test(key) || SETTINGS.survey_types[key]) return alert("영문·숫자·밑줄로 된 새 키를 입력하세요.");
+    readSettings(); SETTINGS.survey_types[key] = Object.assign({}, SETTINGS.survey_types.special_post || {score_count:17, score_min:1, score_max:5, excluded_headers:["점수"], output:"special_file"}, {label:"새 특강 사후설문", special_file:"", special_sheet:""}); renderSettings(); };
+  $("#noticeForm").innerHTML = NOTICE.map(([k,l]) => `<tr><td>${l}</td><td>${input("notice."+k, s.notice[k])}</td></tr>`).join("") +
+    `<tr><td>SAINT 반영 요일</td><td><select data-path="notice.deadline_weekday">${"월화수목금토일".split("").map((d,i)=>`<option value="${i}" ${+s.notice.deadline_weekday===i?"selected":""}>${d}요일</option>`).join("")}</select> (수업 주 기준)</td></tr>`;
+}
+function readSettings(){
+  document.querySelectorAll("#tab-set [data-path]").forEach(el => {
+    const keys = el.dataset.path.split("."); let o = SETTINGS;
+    for (const k of keys.slice(0,-1)) o = o[k];
+    const last = keys.at(-1); let v = el.type === "checkbox" ? el.checked : el.value;
+    if (last === "excluded_headers") v = v.split(",").map(x=>x.trim()).filter(Boolean);
+    else if (el.type === "number" || ["min_session_count","min_session_ratio","today_timestamp_width","deadline_weekday"].includes(last)) v = v === "" ? null : Number(v);
+    o[last] = v;
+  });
+}
+$("#addSrc").onclick = () => { readSettings(); SETTINGS.sources.push({name:"새 원본", url:"", type:"general", sheet:""}); renderSettings(); };
+$("#saveSet").onclick = async () => { readSettings(); const r = await post("/api/settings", {settings:SETTINGS}); $("#saveMsg").textContent = r.status === "ok" ? "저장했습니다." : r.message; loadState(); };
+$("#checkBtn").onclick = async () => { busy(true, "점검 중…"); const r = await post("/api/check"); busy(false);
+  $("#checkOut").innerHTML = r.items ? `<table>${r.items.map(i=>`<tr><td>${i.ok?"✔":"✖"}</td><td>${esc(i.label)}</td><td class="muted">${esc(i.detail)}</td></tr>`).join("")}</table>` : esc(r.message); };
+$("#clientBtn").onclick = async () => { const f = $("#clientFile").files[0]; if (!f) return alert("JSON 파일을 선택하세요.");
+  const r = await post("/api/google/client", {json: await f.text()}); alert(r.status === "ok" ? "등록했습니다. 이제 [Google 연결]을 누르세요." : r.message); loadState(); };
+$("#connectBtn").onclick = async () => { const r = await post("/api/google/auth"); if (r.status !== "ok") return alert(r.message);
+  window.open(r.url, "_blank"); alert("열린 창에서 Google 로그인·허용을 마친 뒤, 이 화면에서 확인을 누르세요."); loadState(); };
+$("#disconnectBtn").onclick = async () => { if (!confirm("Google 연결을 해제할까요?")) return; await post("/api/google/disconnect"); loadState(); };
+
+loadState();
+</script>
+</body>
+</html>
