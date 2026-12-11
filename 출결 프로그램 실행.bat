@@ -30,7 +30,7 @@ if errorlevel 1 (
   "%VENV%\Scripts\python.exe" -m pip install --disable-pip-version-check -q -r requirements.txt
   if errorlevel 1 (
     echo 구성 요소 설치에 실패했습니다. 인터넷 연결을 확인하세요.
-    echo 계속 실패하면 Python 버전(3.11~3.14에서 확인됨)을 확인하거나 "%VENV%" 폴더를 지우고 다시 실행하세요.
+    echo 계속 실패하면 Python 버전이 3.11~3.14인지 확인하거나 "%VENV%" 폴더를 지우고 다시 실행하세요.
     pause
     exit /b 1
   )
